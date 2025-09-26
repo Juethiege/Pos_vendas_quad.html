@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale-1.0">
+    <title>Dashboard de Análise de RMA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'nhs-blue': '#0055A4',
+                        'nhs-orange': '#F37021',
+                        'custom-teal': '#26a69a',
+                        'navy-green': '#004d40',
+                        'custom-blue': '#1e88e5',
+                        'slate-50': '#f8fafc',
+                        'light-green-bg': '#f0fff4',
+                        'custom-red': '#D32F2F',
+                        'pearl-green': '#8FBC8F', // Verde Mar Médio
+                        'ferrari-red': '#FF2800',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+        }
+        .card {
+            background-color: white;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            transition: box-shadow 0.3s ease-in-out;
+        }
+        .card:hover {
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+        .loader {
+            border: 5px solid #e2e8f0;
+            border-top: 5px solid #0055A4;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+    </style>
+</head>
+<body class="p-4 md:p-6 lg:p-8">
+
+    <div id="loading-overlay" class="fixed inset-0 bg-white bg-opacity-80 flex flex-col justify-center items-center z-50 transition-opacity duration-300">
+        <div class="loader"></div>
+        <p class="mt-4 text-gray-700 font-semibold">A carregar e processar dados...</p>
+    </div>
+
+    <div class="container mx-auto">
+        <header class="text-center mb-8">
+            <div class="text-white bg-navy-green py-4 rounded-lg shadow-md">
+                <h1 id="main-title-primary" class="text-4xl font-bold"></h1>
+                <p id="main-title-secondary" class="text-xl font-light tracking-wider"></p>
+            </div>
+            <p id="update-date" class="text-gray-500 mt-2"></p>
+        </header>
+
+        <!-- Botões de Ação -->
+        <div class="mb-4 flex justify-end gap-4">
+            <button id="download-app-btn" class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-nhs-blue hover:bg-opacity-90">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 9.293a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+                Baixar App (Offline)
+            </button>
+            <button id="download-pdf-btn" class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-ferrari-red hover:bg-opacity-90">
+                Baixar Gráficos (PDF)
+            </button>
+        </div>
+
+        <!-- Secção de Filtros -->
+        <div class="mb-6 card bg-navy-green text-white">
+            <div id="filters-toggle" class="flex justify-between items-center cursor-pointer p-2 -m-2">
+                <h2 class="text-xl font-semibold">Filtros</h2>
+                <svg id="filters-arrow" class="w-6 h-6 text-white transition-transform duration-300 transform rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+            </div>
+            <div id="filters-content" class="mt-4">
+                <div id="filters-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-4">
+                    <!-- Filtros serão gerados dinamicamente aqui -->
+                </div>
+                <div class="mt-6">
+                    <button id="clear-filters-btn" class="w-full sm:w-auto inline-flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-navy-green bg-white hover:bg-gray-200">
+                        Limpar Filtros
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Summary Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+            <div class="card text-center bg-navy-green text-white">
+                <h3 class="text-lg font-semibold text-gray-200">Total Unidades Vendidas</h3>
+                <p id="total-vendidas" class="text-4xl font-bold mt-2">0</p>
+            </div>
+            <div class="card text-center bg-navy-green text-white">
+                <h3 class="text-lg font-semibold text-gray-200">Total Defeituosas (NHS)</h3>
+                <p id="total-defeituosas" class="text-4xl font-bold mt-2">0</p>
+            </div>
+            <div class="card text-center bg-custom-red text-white">
+                <h3 class="text-lg font-semibold text-gray-200">Percentual RMA (NHS)</h3>
+                <p id="percentual-rma" class="text-4xl font-bold mt-2">0.00%</p>
+            </div>
+        </div>
+        
+        <main class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+            
+            <div class="card bg-light-green-bg xl:col-span-3 border-2 border-custom-teal">
+                <h2 class="text-xl font-semibold text-white bg-navy-green py-2 rounded-md shadow-sm mb-4 text-center">Faturados por Modelo</h2>
+                 <div class="relative h-[450px]">
+                     <canvas id="faturadoRetornoAnoChart"></canvas>
+                 </div>
+            </div>
+
+             <div class="card bg-light-green-bg xl:col-span-3 border-2 border-custom-teal">
+                <h2 class="text-xl font-semibold text-white bg-navy-green py-2 rounded-md shadow-sm mb-4 text-center">Faturados x Defeitos por Ano de Faturamento</h2>
+                <div class="relative h-[400px]">
+                    <canvas id="faturadosDefeitosChart"></canvas>
+                </div>
+            </div>
+
+            <div class="card bg-light-green-bg xl:col-span-2 border-2 border-custom-teal">
+                <h2 id="rma-fabricacao-title" class="text-xl font-semibold text-white bg-navy-green py-2 rounded-md shadow-sm mb-4 text-center">RMA por Ano de Fabricação</h2>
+                <div class="relative h-[400px]">
+                    <canvas id="rmaPorFabricacaoChart"></canvas>
+                </div>
+            </div>
+
+            <div class="card bg-light-green-bg border-2 border-custom-teal">
+                <h2 class="text-xl font-semibold text-white bg-navy-green py-2 rounded-md shadow-sm mb-4 text-center">RMA Quad</h2>
+                <div class="relative h-[400px] flex items-center justify-center">
+                    <canvas id="rmaQuadChart"></canvas>
+                </div>
+            </div>
+
+            <div class="card bg-light-green-bg lg:col-span-2 xl:col-span-3 border-2 border-custom-teal">
+                <div class="flex justify-center items-center gap-4 text-white bg-navy-green py-2 rounded-md shadow-sm mb-4">
+                    <h2 id="unidades-defeituosas-title" class="text-xl font-semibold text-center">Unidades Defeituosas por Ano da Ocorrência</h2>
+                    <div class="flex items-center">
+                        <label for="toggle-defect-details" class="flex items-center cursor-pointer">
+                            <span class="mr-2 text-sm font-medium">Mostrar Detalhes</span>
+                            <input type="checkbox" id="toggle-defect-details" class="sr-only peer" checked>
+                            <div class="relative w-11 h-6 bg-gray-200 rounded-full peer peer-focus:ring-4 peer-focus:ring-blue-300 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nhs-blue"></div>
+                        </label>
+                    </div>
+                </div>
+                 <div class="relative h-[400px]">
+                     <canvas id="unidadesDefeituosasChart"></canvas>
+                 </div>
+                 <div id="defeitos-mes-detalhes" class="mt-4 text-sm text-gray-700 max-h-[300px] overflow-y-auto"></div>
+            </div>
+
+        </main>
+
+        <footer class="mt-6">
+            <div class="card bg-light-green-bg">
+                <h2 class="text-xl font-semibold text-white bg-navy-green py-2 rounded-md shadow-sm mb-4 text-center">Dados Completos da Planilha (DADOS RMA)</h2>
+                <p id="table-filter-info" class="text-sm text-gray-600 mb-2 text-center"></p>
+                <div class="overflow-x-auto max-h-[600px]">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50 sticky top-0" id="summary-table-header"></thead>
+                        <tbody id="summary-table-body" class="bg-white divide-y divide-gray-200"></tbody>
+                    </table>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        let fullData = [];
+        let originalHeaders = [];
+        const chartInstances = {};
+        let headerMap = {};
+
+        // Register ChartJS plugin globally
+        Chart.register(ChartDataLabels);
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            // URL pública da sua planilha Google Sheets em formato CSV
+            const sheetUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSuSxRTiYhn6JPn0SECKR6e_0mb1oPXwHUEteIQN9M3N7HHZHOj7P0EgrmBJEhvcNEZ9xRDO-_Nrmeo/pub?output=csv';
+
+            try {
+                const response = await fetch(sheetUrl);
+                if (!response.ok) throw new Error('Falha na resposta da rede');
+                const csvText = await response.text();
+                
+                originalHeaders = ['NOTA FISCAL', 'EMISSÃO NF', 'CLIENTE', 'VALOR', 'INTEGRADOR', 'CONTATO', 'TELEFONE', 'CLIENTE FINAL', 'CIDADE', 'ESTADO', 'MODELO', 'FAMÍLIA', 'N/S', 'DATA DE FABRICAÇÃO', 'VERSÃO DE FW', 'ANO FAB', 'TEMPO DE GARANTIA', 'MÊS VENDA', 'RMA FATURADOS', 'INSTALAÇÃO / STATUS', 'PGE', 'OBS', 'RMA', 'ITEM', 'DATA DA OCORRÊNCIA', 'MÊS', 'ANO', 'FIRST PASS', 'UNIDADE VENDIDA', 'UNIDADE DEFEITUOSA', 'TROCA/ENVIO DE PEÇAS', 'COLETA DE EQUIPAMENTO', 'TROCA DO PRODUTO', 'VISITA TÉCNICA NHS', 'VISITA TÉCNICA INTEGRADOR', 'SUPORTE REMOTO', 'CHECKCODE', 'OBSERVAÇÕES/STATUS', 'REGISTROS', 'DEFEITO', 'SUB DEFEITO', 'CAUSA', 'SUB CAUSA', 'ANÁLISE DE P&D', 'AÇÃO DE P&D', 'INTEGRADOR', 'CUSTO PEÇA', 'CUSTO TRANSPORTE', 'CUSTO VISITA', 'CUSTO DE ESTOQUE', 'HORA TÉCNICA', 'CUSTO TOTAL S/ Hora técnica'].map(h => h.trim());
+
+                fullData = parseCSV(csvText, originalHeaders.length);
+
+                originalHeaders.forEach((header, index) => {
+                    headerMap[header.trim().toUpperCase()] = index;
+                });
+
+                const requiredColumns = ['UNIDADE VENDIDA', 'UNIDADE DEFEITUOSA', 'CAUSA', 'ANO FAB', 'RMA FATURADOS', 'ANO', 'MODELO', 'OBSERVAÇÕES/STATUS'];
+                const missingColumns = requiredColumns.filter(col => headerMap[col] === undefined);
+
+                if (missingColumns.length > 0) {
+                    throw new Error(`As seguintes colunas essenciais não foram encontradas na definição de cabeçalhos do código: ${missingColumns.join(', ')}. Verifique a lista 'originalHeaders'.`);
+                }
+
+                populateFilters();
+                applyFilters(); 
+                setupEventListeners();
+
+                document.getElementById('loading-overlay').style.display = 'none';
+
+            } catch (error) {
+                console.error('Erro ao carregar ou processar dados:', error);
+                const loadingOverlay = document.getElementById('loading-overlay');
+                loadingOverlay.innerHTML = `<div class="text-center p-4"><p class="text-red-600 font-bold text-lg">Falha ao carregar dados!</p><p class="text-gray-700 mt-2">${error.message}</p></div>`;
+                loadingOverlay.style.display = 'flex';
+            }
+        });
+        
+        function parseCSV(text, expectedNumColumns) {
+            const lines = text.split(/\r\n|\n/).slice(1);
+            
+            const data = lines.map(line => {
+                const row = [];
+                let field = '';
+                let inQuotes = false;
+                for (let i = 0; i < line.length; i++) {
+                    let char = line[i];
+                    if (char === '"') {
+                        if (inQuotes && line[i+1] === '"') {
+                            field += '"';
+                            i++; 
+                        } else {
+                            inQuotes = !inQuotes;
+                        }
+                    } else if (char === ',' && !inQuotes) {
+                        row.push(field.trim());
+                        field = '';
+                    } else {
+                        field += char;
+                    }
+                }
+                row.push(field.trim());
+                return row;
+            }).filter(row => row.length === expectedNumColumns && row[0]);
+
+            return data;
+        }
+
+        function setupEventListeners() {
+            document.querySelectorAll('#filters-grid select').forEach(select => {
+                select.addEventListener('change', applyFilters);
+            });
+            document.getElementById('clear-filters-btn').addEventListener('click', () => {
+                document.querySelectorAll('#filters-grid select').forEach(select => {
+                    select.value = 'all';
+                });
+                applyFilters();
+            });
+            document.getElementById('download-pdf-btn').addEventListener('click', () => {
+                downloadChartsAsPDF();
+            });
+            document.getElementById('download-app-btn').addEventListener('click', () => {
+                downloadApp();
+            });
+            document.getElementById('filters-toggle').addEventListener('click', () => {
+                const content = document.getElementById('filters-content');
+                const arrow = document.getElementById('filters-arrow');
+                content.classList.toggle('hidden');
+                arrow.classList.toggle('rotate-180', !content.classList.contains('hidden'));
+            });
+             document.getElementById('toggle-defect-details').addEventListener('change', () => {
+                if (!document.getElementById('toggle-defect-details').checked) {
+                    document.getElementById('defeitos-mes-detalhes').innerHTML = '';
+                }
+            });
+        }
+
+        function populateFilters() {
+            const filtersGrid = document.getElementById('filters-grid');
+            filtersGrid.innerHTML = ''; 
+
+            const filterableColumns = ['CLIENTE', 'INTEGRADOR', 'CIDADE', 'ESTADO', 'MODELO', 'FAMÍLIA', 'ANO FAB', 'MÊS VENDA', 'RMA FATURADOS', 'DEFEITO', 'CAUSA'];
+
+            originalHeaders.forEach((header, index) => {
+                 if (!filterableColumns.includes(header.trim().toUpperCase())) return;
+
+                const uniqueValues = [...new Set(fullData.map(row => row[index]).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
+
+                if (uniqueValues.length > 1 && uniqueValues.length < fullData.length * 0.9) {
+                    const filterContainer = document.createElement('div');
+                    
+                    const label = document.createElement('label');
+                    label.htmlFor = `filter-${index}`; // A cor do texto é herdada do card pai (text-white)
+                    label.className = "block text-sm font-medium";
+                    label.textContent = header;
+                    
+                    const select = document.createElement('select');
+                    select.id = `filter-${index}`; // Estilo para texto escuro para ser legível no fundo branco do select
+                    select.dataset.colIndex = index;
+                    select.className = "filter-select mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-nhs-blue focus:border-nhs-blue text-gray-800";
+                    
+                    select.innerHTML = `<option value="all">Todos</option>`;
+                    uniqueValues.forEach(val => select.add(new Option(val, val)));
+
+                    filterContainer.appendChild(label);
+                    filterContainer.appendChild(select);
+                    filtersGrid.appendChild(filterContainer);
+                }
+            });
+        }
+
+        function applyFilters() {
+            let filteredData = [...fullData];
+            document.getElementById('defeitos-mes-detalhes').innerHTML = '';
+            document.getElementById('table-filter-info').textContent = '';
+
+            document.querySelectorAll('#filters-grid select').forEach(select => {
+                const selectedValue = select.value;
+                const colIndex = select.dataset.colIndex;
+                if (selectedValue !== 'all') {
+                    filteredData = filteredData.filter(row => row[colIndex] === selectedValue);
+                }
+            });
+            
+            Object.values(chartInstances).forEach(chart => {
+                if (chart) chart.destroy();
+            });
+
+            processAndRenderCharts(filteredData);
+            renderFullDataTable(originalHeaders, filteredData);
+            renderSummaryCards(filteredData);
+        }
+
+        function processAndRenderCharts(data) {
+            const now = new Date('2025-09-26T08:58:00-03:00');
+            const shortMonthNames = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+            const fullMonthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+            const currentMonth = shortMonthNames[now.getMonth()];
+            const currentYear = now.getFullYear();
+            
+            document.getElementById('main-title-primary').textContent = 'INDICADOR QUAD';
+            document.getElementById('main-title-secondary').textContent = `${fullMonthNames[now.getMonth()].toUpperCase()} de ${currentYear}`;
+
+            renderRmaPorFabricacao(data);
+            renderRmaQuad(data, currentMonth, currentYear);
+            renderFaturadosDefeitos(data, currentMonth, currentYear);
+            renderUnidadesDefeituosas(data);
+            renderFaturadoRetornoAno(data);
+        }
+        
+        function renderRmaPorFabricacao(data) {
+            const dataByYear = {};
+            data.forEach(row => {
+                const year = row[headerMap['ANO FAB']];
+                if (!year) return;
+                if (!dataByYear[year]) {
+                    dataByYear[year] = { vendidos: 0, retorno: 0, retornoObs: new Set() };
+                }
+                if (row[headerMap['UNIDADE VENDIDA']] === 'SIM') {
+                     dataByYear[year].vendidos++;
+                }
+                if (row[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' && row[headerMap['CAUSA']] === 'NHS') {
+                    // Lógica especial para 2025: contar por observação única
+                    if (String(year) === '2025') {
+                        const observacao = row[headerMap['OBSERVAÇÕES/STATUS']];
+                        if (observacao) dataByYear[year].retornoObs.add(observacao.trim());
+                    } else {
+                        dataByYear[year].retorno++;
+                    }
+                }
+            });
+            
+            const totalVendidos = data.filter(r => r[headerMap['UNIDADE VENDIDA']] === 'SIM').length;
+            const totalRetorno = data.filter(r => r[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' && r[headerMap['CAUSA']] === 'NHS').length;
+            const totalRmaPercent = totalVendidos > 0 ? (totalRetorno / totalVendidos) : 0;
+
+            const sortedYears = Object.keys(dataByYear).sort((a,b) => a - b);
+            const labels = [...sortedYears, 'Total Acumulado'];
+            const vendidosData = sortedYears.map(y => dataByYear[y].vendidos);
+            const retornoData = sortedYears.map(y => {
+                return String(y) === '2025' ? dataByYear[y].retornoObs.size : dataByYear[y].retorno;
+            });
+            vendidosData.push(totalVendidos);
+            retornoData.push(totalRetorno);
+            const rmaPercent = [...sortedYears.map((y, i) => (vendidosData[i] > 0 ? (retornoData[i] / vendidosData[i]) : 0)), totalRmaPercent];
+
+            const ctx = document.getElementById('rmaPorFabricacaoChart').getContext('2d');
+            chartInstances.rmaPorFabricacao = new Chart(ctx, {
+                type: 'bar', data: { labels, datasets: [
+                    { label: 'Unidades Vendidas', data: vendidosData, backgroundColor: 'rgba(0, 77, 64, 0.8)', yAxisID: 'y', datalabels: { anchor: 'end', align: 'top', color: '#4b5563', font: { weight: 'bold' } } },
+                    { label: 'Defeituosas (NHS)', data: retornoData, backgroundColor: 'rgba(211, 47, 47, 0.8)', yAxisID: 'y', datalabels: { anchor: 'end', align: 'top', color: '#4b5563', font: { weight: 'bold' } } },
+                    { label: '% RMA (NHS)', data: rmaPercent, type: 'line', borderColor: '#003366', yAxisID: 'y1', fill: false, datalabels: { align: 'top', backgroundColor: 'rgba(0, 51, 102, 0.8)', borderRadius: 4, color: 'white', formatter: v => `${(v * 100).toFixed(2)}%`, padding: 4 } }
+                ]},
+                 options: { responsive: true, maintainAspectRatio: false,
+                    scales: {
+                        y: { position: 'left', title: { display: true, text: 'Unidades' } },
+                        y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Percentual RMA' }, ticks: { callback: v => `${(v * 100).toFixed(0)}%` } }
+                    },
+                    onClick: (e, elements) => {
+                        if (elements.length === 0) return;
+                        const year = labels[elements[0].index];
+                        if (year === 'Total Acumulado') applyFilters();
+                        else filterTableByChartClick({ column: 'ANO FAB', value: year });
+                    },
+                 }
+            });
+        }
+        
+        function renderRmaQuad(data, month, year) {
+            const totalVendidas = data.filter(r => r[headerMap['UNIDADE VENDIDA']] === 'SIM').length;
+            const totalDefeituosas = data.filter(r => r[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' && r[headerMap['CAUSA']] === 'NHS').length;
+            const unidadesOk = Math.max(0, totalVendidas - totalDefeituosas);
+
+            const ctx = document.getElementById('rmaQuadChart').getContext('2d');
+            chartInstances.rmaQuad = new Chart(ctx, {
+                type: 'pie', data: { labels: ['Unidades OK', 'Defeituosas (NHS)'], datasets: [{ data: [unidadesOk, totalDefeituosas], backgroundColor: ['#004d40', '#D32F2F'] }] },
+                 options: { responsive: true, maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { position: 'top' }, 
+                        title: { display: true, text: `RMA Quad - Atualização ${month}/${year}` },
+                        datalabels: {
+                            formatter: (value, context) => {
+                                const total = context.chart.data.datasets[0].data.reduce((a, b) => a + b, 0);
+                                const percentage = total > 0 ? (value / total * 100).toFixed(1) : 0;
+                                return `${value}\n(${percentage}%)`;
+                            },
+                            color: '#fff', font: { weight: 'bold', size: 14 },
+                        },
+                    },
+                    onClick: (e, elements) => {
+                        if (elements.length === 0) return;
+                        const clickedLabel = chartInstances.rmaQuad.data.labels[elements[0].index];
+                        if (clickedLabel === 'Unidades OK') {
+                            filterTableByChartClick({ column: 'UNIDADE VENDIDA', value: 'SIM', exclude: { column: 'UNIDADE DEFEITUOSA', value: 'SIM', condition: { column: 'CAUSA', value: 'NHS' } } });
+                        } else {
+                            filterTableByChartClick({ column: 'UNIDADE DEFEITUOSA', value: 'SIM', condition: { column: 'CAUSA', value: 'NHS' } });
+                        }
+                    },
+                }
+            });
+        }
+
+        function renderFaturadosDefeitos(data, month, year) {
+             const dataByYear = {};
+             data.forEach(row => {
+                 const rmaYear = row[headerMap['RMA FATURADOS']];
+                 if (!rmaYear) return;
+                 if (!dataByYear[rmaYear]) dataByYear[rmaYear] = { faturado: 0, defeitoObs: new Set() };
+                 
+                 if (row[headerMap['UNIDADE VENDIDA']] === 'SIM') {
+                     dataByYear[rmaYear].faturado++;
+                 }
+                 if (row[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' && row[headerMap['CAUSA']] === 'NHS') {
+                     const observacao = row[headerMap['OBSERVAÇÕES/STATUS']];
+                     if (observacao) dataByYear[rmaYear].defeitoObs.add(observacao.trim());
+                 }
+             });
+            
+             const labels = Object.keys(dataByYear).sort((a,b) => a - b);
+             const faturado = labels.map(y => dataByYear[y].faturado);
+             const defeito = labels.map(y => dataByYear[y].defeitoObs.size);
+             const percentual = labels.map((y, i) => (faturado[i] > 0 ? (defeito[i] / faturado[i]) : 0));
+
+             const ctx = document.getElementById('faturadosDefeitosChart').getContext('2d');
+             chartInstances.faturadosDefeitos = new Chart(ctx, {
+                 type: 'bar', data: { labels, datasets: [
+                     { label: 'Unidades Vendidas', data: faturado, backgroundColor: 'rgba(0, 77, 64, 0.8)', yAxisID: 'y', datalabels: { anchor: 'end', align: 'top', color: '#4b5563', font: { weight: 'bold' } } },
+                     { label: 'Defeituosas (NHS)', data: defeito, backgroundColor: 'rgba(211, 47, 47, 0.8)', yAxisID: 'y', datalabels: { anchor: 'end', align: 'top', color: '#4b5563', font: { weight: 'bold' } } },
+                     { label: '% Defeito (NHS)', data: percentual, type: 'line', borderColor: '#003366', yAxisID: 'y1', fill: false, datalabels: { align: 'top', backgroundColor: 'rgba(0, 51, 102, 0.8)', borderRadius: 4, color: 'white', formatter: v => `${(v * 100).toFixed(2)}%`, padding: 4 } }
+                 ]},
+                  options: { responsive: true, maintainAspectRatio: false,
+                     scales: {
+                         y: { position: 'left', title: { display: true, text: 'Unidades' } },
+                         y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Percentual' }, ticks: { callback: v => `${(v * 100).toFixed(0)}%` } }
+                     },
+                     plugins: { title: { display: true, text: `Faturados x Defeitos (NHS) - Atualização ${month}/${year}` } },
+                     onClick: (e, elements) => {
+                         if (elements.length === 0) return;
+                         const year = labels[elements[0].index];
+                         filterTableByChartClick({ column: 'RMA FATURADOS', value: year });
+                     },
+                  }
+             });
+        }
+        
+        function renderUnidadesDefeituosas(data) {
+            const dataByYear = {};
+
+            data.forEach(row => {
+                const ano = row[headerMap['ANO']];
+                if (row[headerMap['UNIDADE DEFEITUOSA']] !== 'SIM' || !ano) return;
+                
+                if (String(ano) === '2025') {
+                    if (!dataByYear[ano]) dataByYear[ano] = new Set();
+                    let observacao = (row[headerMap['OBSERVAÇÕES/STATUS']] || 'sem_obs').trim();
+                    // Agrupa todos os defeitos relacionados a "rele" numa única entrada para a contagem
+                    if (observacao.toLowerCase().includes('rele')) {
+                        observacao = 'DEFEITO_RELE_AGRUPADO'; 
+                    }
+                    dataByYear[ano].add(observacao);
+                } else {
+                    if (!dataByYear[ano]) dataByYear[ano] = 0;
+                    dataByYear[ano]++;
+                }
+            });
+
+            if (dataByYear['2025'] instanceof Set) {
+                dataByYear['2025'] = dataByYear['2025'].size;
+            }
+            
+            const labels = Object.keys(dataByYear).sort((a,b) => a - b);
+            const defeituosas = labels.map(key => dataByYear[key]);
+            
+            const ctx = document.getElementById('unidadesDefeituosasChart').getContext('2d');
+            chartInstances.unidadesDefeituosas = new Chart(ctx, {
+                type: 'bar', data: { labels, datasets: [{ label: 'Unidades Defeituosas', data: defeituosas, backgroundColor: 'rgba(0, 77, 64, 0.8)' }] },
+                 options: {
+                    indexAxis: 'x', responsive: true, maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { display: false }, 
+                        title: { display: false },
+                        datalabels: { anchor: 'end', align: 'end', color: '#4b5563', font: { weight: 'bold' } }
+                    },
+                    onClick: (e, elements) => {
+                        if (elements.length === 0) return;
+                        const clickedYear = labels[elements[0].index];
+                        
+                        filterTableByChartClick({ column: 'ANO', value: clickedYear, condition: { column: 'UNIDADE DEFEITUOSA', value: 'SIM' } });
+
+                        if (!document.getElementById('toggle-defect-details').checked) {
+                            document.getElementById('defeitos-mes-detalhes').innerHTML = '';
+                            return;
+                        }
+
+                        let defeitosDoAno;
+                        let isGrouped = String(clickedYear) === '2025';
+
+                        if (isGrouped) {
+                            const uniqueObservations = new Map();
+                            fullData.forEach(row => {
+                                if (row[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' && String(row[headerMap['ANO']]) === String(clickedYear)) {
+                                    const observacao = (row[headerMap['OBSERVAÇÕES/STATUS']] || 'sem_obs').trim();
+                                    let groupKey = observacao;
+
+                                    // Se a observação contém "rele", usa uma chave de grupo comum
+                                    if (observacao.toLowerCase().includes('rele')) {
+                                        groupKey = 'DEFEITO_RELE_AGRUPADO';
+                                    }
+
+                                    // Se ainda não vimos esta chave de grupo, adiciona a linha ao nosso mapa
+                                    if (!uniqueObservations.has(groupKey)) {
+                                        // Se for o grupo do relé, modifica o texto da observação para maior clareza na vista de detalhes
+                                        if (groupKey === 'DEFEITO_RELE_AGRUPADO') {
+                                            const representativeReleRow = [...row]; // copia a linha
+                                            representativeReleRow[headerMap['OBSERVAÇÕES/STATUS']] = `Defeito de Relé (Agrupado de: "${observacao}")`;
+                                            uniqueObservations.set(groupKey, representativeReleRow);
+                                        } else {
+                                            uniqueObservations.set(groupKey, row);
+                                        }
+                                    }
+                                }
+                            });
+                            defeitosDoAno = Array.from(uniqueObservations.values());
+                        } else {
+                            defeitosDoAno = fullData.filter(row => 
+                                row[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' &&
+                                String(row[headerMap['ANO']]) === String(clickedYear)
+                            );
+                        }
+
+                        const detalhesDiv = document.getElementById('defeitos-mes-detalhes');
+
+                        // Remove a barra de rolagem para 2025, e a mantém para os outros anos.
+                        if (String(clickedYear) === '2025') {
+                            detalhesDiv.classList.remove('max-h-[300px]', 'overflow-y-auto');
+                        } else {
+                            detalhesDiv.classList.add('max-h-[300px]', 'overflow-y-auto');
+                        }
+
+                        const titleClasses = isGrouped
+                            ? "font-bold mb-2 text-center uppercase text-lg" // Aumenta o tamanho da fonte
+                            : "font-bold mb-2";
+
+                        // Remove os dois pontos para o título de 2025
+                        const titleText = `Detalhes de Defeitos para o ano de ${clickedYear}${isGrouped ? '' : ':'}`;
+                        let detalhesHtml = `<h4 class="${titleClasses}">${titleText}</h4>`;
+                        // A nota sobre o agrupamento de 2025 foi removida.
+
+                        if (defeitosDoAno.length > 0) {
+                            // Ajusta o layout para exibir os detalhes lado a lado para o ano de 2025
+                            const containerClasses = isGrouped
+                                ? "grid grid-cols-1 md:grid-cols-2 gap-3 pr-2" // Para 2025, lado a lado
+                                : "space-y-3 pr-2"; // Para outros anos, empilhado
+                            detalhesHtml += `<div class="${containerClasses}">`;
+                            defeitosDoAno.forEach(row => {
+                                const [modelo, fab, ocorrencia, obs, registros] = [
+                                    row[headerMap['MODELO']], row[headerMap['DATA DE FABRICAÇÃO']], 
+                                    row[headerMap['DATA DA OCORRÊNCIA']], row[headerMap['OBSERVAÇÕES/STATUS']],
+                                    row[headerMap['REGISTROS']]
+                                ];
+
+                                const cardClasses = isGrouped
+                                    ? "p-3 border-2 border-navy-green rounded-lg bg-light-green-bg shadow-sm"
+                                    : "p-3 border rounded-lg bg-gray-50 shadow-sm";
+
+                                detalhesHtml += `
+                                    <div class="${cardClasses}">
+                                        <p><span class="font-semibold text-gray-800">Modelo:</span> ${modelo || 'N/A'}</p>
+                                        <p><span class="font-semibold text-gray-800">Data de Fabricação:</span> ${fab || 'N/A'}</p>
+                                        <p><span class="font-semibold text-gray-800">Data da Ocorrência:</span> ${ocorrencia || 'N/A'}</p>
+                                        <p><span class="font-semibold text-gray-800">Observações/Status:</span> ${obs || 'N/A'}</p>
+                                        <p><span class="font-semibold text-gray-800">Registros:</span> ${registros || 'N/A'}</p>
+                                    </div>
+                                `;
+
+                            });
+                            detalhesHtml += '</div>';
+                        } else {
+                            detalhesHtml += '<p>Nenhum defeito registrado para este ano.</p>';
+                        }
+                        detalhesDiv.innerHTML = detalhesHtml;
+                    },
+                 }
+            });
+        }
+
+        function renderFaturadoRetornoAno(data) {
+            const dataByModel = {};
+            data.forEach(row => {
+                const model = row[headerMap['MODELO']];
+                if (!model || model === 'Total') return;
+                if (!dataByModel[model]) dataByModel[model] = { faturado: 0, retorno: 0 };
+                if (row[headerMap['UNIDADE VENDIDA']] === 'SIM') dataByModel[model].faturado++;
+                if (row[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' && row[headerMap['CAUSA']] === 'NHS') dataByModel[model].retorno++;
+            });
+
+            const totalFaturado = data.filter(r => r[headerMap['UNIDADE VENDIDA']] === 'SIM').length;
+            const totalRetorno = data.filter(r => r[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' && r[headerMap['CAUSA']] === 'NHS').length;
+            const totalRmaPercent = totalFaturado > 0 ? (totalRetorno / totalFaturado) : 0;
+
+            const sortedModels = Object.keys(dataByModel).sort();
+            const labels = [...sortedModels, 'Total Acumulado'];
+            const faturadosData = [...sortedModels.map(m => dataByModel[m].faturado), totalFaturado];
+            const retornoData = [...sortedModels.map(m => dataByModel[m].retorno), totalRetorno];
+            const rmaPercent = [...sortedModels.map(m => (dataByModel[m].faturado > 0 ? (dataByModel[m].retorno / dataByModel[m].faturado) : 0)), totalRmaPercent];
+
+            // Calcula o valor máximo para ajustar a escala do eixo Y e garantir que os rótulos sejam visíveis
+            const maxBarValue = Math.max(...faturadosData, ...retornoData);
+
+            const ctx = document.getElementById('faturadoRetornoAnoChart').getContext('2d');
+            chartInstances.faturadoRetornoAno = new Chart(ctx, {
+                type: 'bar', data: { labels: labels, datasets: [
+                    { label: 'Faturado', data: faturadosData, backgroundColor: 'rgba(0, 77, 64, 0.8)', yAxisID: 'y' },
+                    { label: 'Retorno (NHS)', data: retornoData, backgroundColor: 'rgba(211, 47, 47, 0.8)', yAxisID: 'y' },
+                    { 
+                        label: '% RMA (NHS)', 
+                        data: rmaPercent, 
+                        type: 'line', 
+                        borderColor: '#003366', 
+                        tension: 0.1, 
+                        yAxisID: 'y1', 
+                        fill: false, 
+                        datalabels: { 
+                            display: context => context.dataset.data[context.dataIndex] > 0, // Só exibe se o valor for > 0
+                            align: 'top', offset: 8, backgroundColor: 'rgba(0, 51, 102, 0.8)', borderRadius: 4, color: 'white', formatter: v => `${(v * 100).toFixed(2)}%`, padding: 4 } 
+                    }
+                ]},
+                options: { responsive: true, maintainAspectRatio: false, 
+                    plugins: { 
+                        legend: { position: 'top' }, 
+                        datalabels: { anchor: 'end', align: 'top', color: '#4b5563', font: { weight: 'bold' } } 
+                    },
+                    scales: {
+                        y: { beginAtZero: true, position: 'left', title: { display: true, text: 'Unidades' }, suggestedMax: maxBarValue * 1.2 }, // Adiciona 20% de espaço no topo
+                        y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: '% RMA (NHS)' }, ticks: { callback: v => `${(v * 100).toFixed(0)}%` } }
+                    },
+                    onClick: (e, elements) => {
+                        if (elements.length === 0) return;
+                        const label = labels[elements[0].index];
+                        if (label === 'Total Acumulado') applyFilters();
+                        else filterTableByChartClick({ column: 'MODELO', value: label });
+                    },
+                }
+            });
+        }
+
+        function renderFullDataTable(headers, data) {
+            const tableHeader = document.getElementById('summary-table-header');
+            const tableBody = document.getElementById('summary-table-body');
+            
+            tableHeader.innerHTML = `<tr>${headers.map(h => `<th class="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider border border-gray-300 bg-pearl-green">${h}</th>`).join('')}</tr>`;
+            
+            let tableRows = '';
+            data.forEach(rowData => {
+                tableRows += `<tr>${rowData.map(cellData => `<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-800 border border-gray-200">${cellData}</td>`).join('')}</tr>`;
+            });
+            tableBody.innerHTML = tableRows;
+        }
+
+        function filterTableByChartClick(filter) {
+            let chartFilteredData = [...fullData];
+
+            document.querySelectorAll('#filters-grid select').forEach(select => {
+                const selectedValue = select.value;
+                if (selectedValue !== 'all') {
+                    chartFilteredData = chartFilteredData.filter(row => row[select.dataset.colIndex] === selectedValue);
+                }
+            });
+
+            chartFilteredData = chartFilteredData.filter(row => {
+                const columnToUpper = filter.column.toUpperCase();
+                let mainCondition = String(row[headerMap[columnToUpper]]) === String(filter.value);
+                if (filter.condition) {
+                     const conditionColToUpper = filter.condition.column.toUpperCase();
+                    mainCondition = mainCondition && String(row[headerMap[conditionColToUpper]]) === String(filter.condition.value);
+                }
+                if (filter.exclude) {
+                    const excludeColToUpper = filter.exclude.column.toUpperCase();
+                    const excludeCondition = String(row[headerMap[excludeColToUpper]]) === String(filter.exclude.value) && 
+                                           (!filter.exclude.condition || String(row[headerMap[filter.exclude.condition.column.toUpperCase()]]) === String(filter.exclude.condition.value));
+                    return mainCondition && !excludeCondition;
+                }
+                return mainCondition;
+            });
+            renderFullDataTable(originalHeaders, chartFilteredData);
+            document.getElementById('table-filter-info').textContent = `Tabela filtrada por: ${filter.column} = ${filter.value}. Clique em "Limpar Filtros" para remover todos os filtros.`;
+        }
+
+        function renderSummaryCards(data) {
+            const totalVendidas = data.filter(row => row[headerMap['UNIDADE VENDIDA']] === 'SIM').length;
+            const totalDefeituosas = data.filter(row => row[headerMap['UNIDADE DEFEITUOSA']] === 'SIM' && row[headerMap['CAUSA']] === 'NHS').length;
+            const percentual = totalVendidas > 0 ? (totalDefeituosas / totalVendidas * 100).toFixed(2) : '0.00';
+
+            document.getElementById('total-vendidas').textContent = totalVendidas.toLocaleString('pt-BR');
+            document.getElementById('total-defeituosas').textContent = totalDefeituosas.toLocaleString('pt-BR');
+            document.getElementById('percentual-rma').textContent = `${percentual}%`;
+        }
+
+        async function downloadChartsAsPDF() {
+            const loadingOverlay = document.getElementById('loading-overlay');
+            const loadingText = loadingOverlay.querySelector('p');
+            loadingText.textContent = 'A gerar PDF, por favor aguarde...';
+            loadingOverlay.style.display = 'flex';
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('p', 'mm', 'a4');
+            const pageHeight = 297;
+            const pageWidth = 210;
+            const margin = 10;
+            let yPos = 20;
+
+            const now = new Date('2025-09-26T08:58:00-03:00');
+            const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+            const title = `INDICADOR QUAD - ${monthNames[now.getMonth()]} de ${now.getFullYear()}`;
+
+            doc.setFontSize(18);
+            doc.text(title.toUpperCase(), pageWidth / 2, 15, { align: 'center' });
+
+            const chartCards = document.querySelectorAll('main .card');
+
+            for (const card of chartCards) {
+                // Garante que o conteúdo completo dos detalhes de defeitos seja capturado
+                const detailsDiv = card.querySelector('#defeitos-mes-detalhes');
+                if (detailsDiv) {
+                    detailsDiv.classList.remove('max-h-[300px]', 'overflow-y-auto');
+                }
+
+                card.style.backgroundColor = 'white';
+                const canvas = await html2canvas(card, { scale: 2 });
+                
+                // Restaura o estilo original após a captura
+                card.style.backgroundColor = '';
+
+                const imgData = canvas.toDataURL('image/png');
+                const imgWidth = pageWidth - margin * 2;
+                const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+                if (yPos + imgHeight + margin > pageHeight && yPos > 20) {
+                    doc.addPage();
+                    yPos = margin;
+                }
+                doc.addImage(imgData, 'PNG', margin, yPos, imgWidth, imgHeight);
+                yPos += imgHeight + 5;
+            }
+
+            doc.save(`Dashboard_RMA_${now.getFullYear()}_${String(now.getMonth() + 1).padStart(2, '0')}.pdf`);
+            loadingText.textContent = 'A carregar e processar dados...';
+            loadingOverlay.style.display = 'none';
+        }
+
+        function downloadApp() {
+            const htmlContent = document.documentElement.outerHTML;
+            const blob = new Blob([htmlContent], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'Dashboard_RMA.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+    </script>
+</body>
+</html>
